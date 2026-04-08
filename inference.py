@@ -197,6 +197,8 @@ def run_task(task: str) -> dict:
     env = AIContentDetectorEnvironment(task=task, seed=SEED)
     obs = env.reset(seed=SEED)
 
+    print(f"[START] task={task}", flush=True)
+
     step = 0
     t0 = time.time()
     last_obs = obs
@@ -206,6 +208,8 @@ def run_task(task: str) -> dict:
         decision = llm_decide(obs.human_readable)
         obs = env.step(ContentDetectorAction(decision=decision))
         last_obs = obs
+
+        print(f"[STEP] step={step} reward={obs.reward:.4f}", flush=True)
 
         if VERBOSE or step % 25 == 0:
             action_name = ["accept", "flag  ", "reject"][decision]
@@ -217,6 +221,8 @@ def run_task(task: str) -> dict:
 
     elapsed = time.time() - t0
     score = last_obs.metadata.get("task_score") or last_obs.episode_f1
+
+    print(f"[END] task={task} score={score:.4f} steps={step}", flush=True)
 
     print(f"\n  ── Results for task '{task}' ──")
     print(f"    Score (0–1)        : {score:.4f}")
@@ -263,6 +269,8 @@ def run_image_task(task: str) -> dict:
     env = AIImageDetectorEnvironment(task=task, seed=SEED)
     obs = env.reset(seed=SEED)
 
+    print(f"[START] task=image_{task}", flush=True)
+
     step = 0
     t0 = time.time()
     last_obs = obs
@@ -272,6 +280,8 @@ def run_image_task(task: str) -> dict:
         decision = llm_decide(obs.human_readable, system_prompt=IMAGE_SYSTEM_PROMPT)
         obs = env.step(ContentDetectorAction(decision=decision))
         last_obs = obs
+
+        print(f"[STEP] step={step} reward={obs.reward:.4f}", flush=True)
 
         if VERBOSE or step % 25 == 0:
             action_name = ["accept", "flag  ", "reject"][decision]
@@ -283,6 +293,8 @@ def run_image_task(task: str) -> dict:
 
     elapsed = time.time() - t0
     score = last_obs.metadata.get("task_score") or last_obs.episode_f1
+
+    print(f"[END] task=image_{task} score={score:.4f} steps={step}", flush=True)
 
     print(f"\n  ── Image results for task '{task}' ──")
     print(f"    Score (0–1)   : {score:.4f}")
@@ -317,6 +329,8 @@ def run_video_task(task: str) -> dict:
     env = AIVideoDetectorEnvironment(task=task, seed=SEED)
     obs = env.reset(seed=SEED)
 
+    print(f"[START] task=video_{task}", flush=True)
+
     step = 0
     t0 = time.time()
     last_obs = obs
@@ -326,6 +340,8 @@ def run_video_task(task: str) -> dict:
         decision = llm_decide(obs.human_readable, system_prompt=VIDEO_SYSTEM_PROMPT)
         obs = env.step(ContentDetectorAction(decision=decision))
         last_obs = obs
+
+        print(f"[STEP] step={step} reward={obs.reward:.4f}", flush=True)
 
         if VERBOSE or step % 25 == 0:
             action_name = ["accept", "flag  ", "reject"][decision]
@@ -337,6 +353,8 @@ def run_video_task(task: str) -> dict:
 
     elapsed = time.time() - t0
     score = last_obs.metadata.get("task_score") or last_obs.episode_f1
+
+    print(f"[END] task=video_{task} score={score:.4f} steps={step}", flush=True)
 
     print(f"\n  ── Video results for task '{task}' ──")
     print(f"    Score (0–1)   : {score:.4f}")
