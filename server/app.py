@@ -33,7 +33,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -265,9 +265,9 @@ def _create_env(modality: str, task: str):
 
 
 @app.post("/reset", tags=["env"])
-def reset(req: ResetRequest):
+def reset(req: ResetRequest = Body(default=ResetRequest())):
     """
-    Start a new episode.
+    Start a new episode. Body is optional — omit it to use defaults (task=easy, modality=text).
 
     Returns a ``session_id`` to pass to subsequent ``/step`` and ``/state`` calls.
     """
