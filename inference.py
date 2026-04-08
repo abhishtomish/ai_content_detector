@@ -34,7 +34,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 API_BASE_URL: str | None = os.environ.get("API_BASE_URL")
 MODEL_NAME: str = os.environ.get("MODEL_NAME", "gpt-4o-mini")
 HF_TOKEN: str | None = os.environ.get("HF_TOKEN")
-API_KEY: str = os.environ.get("OPENAI_API_KEY")
+# Fall back to HF_TOKEN when OPENAI_API_KEY is not set (as documented above)
+API_KEY: str | None = os.environ.get("OPENAI_API_KEY") or HF_TOKEN
 SEED: int = int(os.environ.get("FRAUD_SEED", "42"))
 VERBOSE: bool = os.environ.get("VERBOSE", "0") == "1"
 
@@ -48,11 +49,22 @@ try:
 except ImportError:
     raise ImportError("openai package required. Run: pip install openai")
 
-_kwargs: dict = {"api_key": API_KEY}
-if API_BASE_URL:
-    _kwargs["base_url"] = API_BASE_URL
+_llm: "OpenAI | None" = None
 
-llm = OpenAI(**_kwargs)
+
+def _get_llm() -> "OpenAI":
+    """Lazy-initialise the OpenAI client so missing keys fail at call time, not import time."""
+    global _llm
+    if _llm is None:
+        if not API_KEY:
+            raise RuntimeError(
+                "No API key found. Set OPENAI_API_KEY or HF_TOKEN before running inference."
+            )
+        _kwargs: dict = {"api_key": API_KEY}
+        if API_BASE_URL:
+            _kwargs["base_url"] = API_BASE_URL
+        _llm = OpenAI(**_kwargs)
+    return _llm
 
 # ---------------------------------------------------------------------------
 # System prompts
@@ -147,7 +159,7 @@ def llm_decide(human_readable: str, system_prompt: str = SYSTEM_PROMPT) -> int:
         0 = accept (human), 1 = flag (ai-assisted), 2 = reject (ai-generated)
     """
     try:
-        response = llm.chat.completions.create(
+        response = _get_llm().chat.completions.create(
             model=MODEL_NAME,
             messages=[
                 {"role": "system", "content": system_prompt},
