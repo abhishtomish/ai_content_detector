@@ -5,8 +5,7 @@ colorFrom: blue
 colorTo: blue
 sdk: docker
 pinned: false
-app_port: 8000
-base_path: /web
+app_port: 7860
 tags:
   - openenv
 ---
@@ -163,7 +162,7 @@ The client supports context manager usage for automatic connection management:
 from ai_content_detector_env import AiContentDetectorAction, AiContentDetectorEnv
 
 # Connect with context manager (auto-connects and closes)
-with AiContentDetectorEnv(base_url="http://localhost:8000") as env:
+with AiContentDetectorEnv(base_url="http://localhost:7860") as env:
     result = env.reset()
     print(f"Reset: {result.observation.echoed_message}")
     # Multiple steps with low latency
@@ -199,7 +198,7 @@ from ai_content_detector_env import AiContentDetectorAction, AiContentDetectorEn
 from concurrent.futures import ThreadPoolExecutor
 
 def run_episode(client_id: int):
-    with AiContentDetectorEnv(base_url="http://localhost:8000") as env:
+    with AiContentDetectorEnv(base_url="http://localhost:7860") as env:
         result = env.reset()
         for i in range(10):
             result = env.step(AiContentDetectorAction(message=f"Client {client_id}, step {i}"))
