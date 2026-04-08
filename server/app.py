@@ -29,12 +29,14 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 try:
     from ..models import ContentDetectorAction, ContentDetectorObservation
@@ -231,6 +233,156 @@ def config():
             "reject×human": -10.0, "reject×ai_assisted": +4.0, "reject×ai_generated": +10.0,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Session store — top-level /reset, /step, /state, /ws
+# ---------------------------------------------------------------------------
+
+# In-memory sessions: session_id → environment instance
+_sessions: dict[str, object] = {}
+
+
+class ResetRequest(BaseModel):
+    task: str = "easy"
+    modality: str = "text"
+    seed: int | None = None
+
+
+class StepRequest(BaseModel):
+    session_id: str
+    decision: int
+
+
+def _create_env(modality: str, task: str):
+    """Instantiate the right environment class for the given modality and task."""
+    if modality == "image":
+        return AIImageDetectorEnvironment(task=task, seed=_SEED)
+    elif modality == "video":
+        return AIVideoDetectorEnvironment(task=task, seed=_SEED)
+    else:
+        return AIContentDetectorEnvironment(task=task, seed=_SEED)
+
+
+@app.post("/reset", tags=["env"])
+def reset(req: ResetRequest):
+    """
+    Start a new episode.
+
+    Returns a ``session_id`` to pass to subsequent ``/step`` and ``/state`` calls.
+    """
+    env = _create_env(req.modality, req.task)
+    obs = env.reset(seed=req.seed)
+    session_id = str(uuid4())
+    _sessions[session_id] = env
+    return {"session_id": session_id, "observation": obs.model_dump()}
+
+
+@app.post("/step", tags=["env"])
+def step(req: StepRequest):
+    """
+    Submit an action for the active episode.
+
+    ``decision``: 0 = accept (human), 1 = flag (AI-assisted), 2 = reject (AI-generated).
+    """
+    env = _sessions.get(req.session_id)
+    if env is None:
+        raise HTTPException(status_code=404, detail="Session not found. Call /reset first.")
+    if not (0 <= req.decision <= 2):
+        raise HTTPException(status_code=422, detail="decision must be 0, 1, or 2.")
+    action = ContentDetectorAction(decision=req.decision)
+    obs = env.step(action)
+    return {"session_id": req.session_id, "observation": obs.model_dump()}
+
+
+@app.get("/state", tags=["env"])
+def state(session_id: str | None = None):
+    """Return the current episode state (episode_id, step_count) for a session.
+
+    Pass ``session_id`` as a query parameter: ``GET /state?session_id=<uuid>``
+    """
+    if not session_id:
+        raise HTTPException(
+            status_code=400,
+            detail="session_id query parameter is required. Example: GET /state?session_id=<uuid>",
+        )
+    env = _sessions.get(session_id)
+    if env is None:
+        raise HTTPException(status_code=404, detail="Session not found. Call /reset first.")
+    s = env.state
+    return {"session_id": session_id, "episode_id": s.episode_id, "step_count": s.step_count}
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """
+    WebSocket interface — send JSON messages of the form::
+
+        {"type": "reset",  "task": "easy", "modality": "text", "seed": null}
+        {"type": "step",   "session_id": "<id>", "decision": 0}
+        {"type": "state",  "session_id": "<id>"}
+
+    Each message returns a JSON response with ``"type"`` set to the same
+    command name, or ``"error"`` on failure.
+    """
+    await websocket.accept()
+    active_session_id: str | None = None
+    try:
+        while True:
+            data = await websocket.receive_json()
+            msg_type = data.get("type")
+
+            if msg_type == "reset":
+                modality = data.get("modality", "text")
+                task = data.get("task", "easy")
+                seed = data.get("seed")
+                env = _create_env(modality, task)
+                obs = env.reset(seed=seed)
+                active_session_id = str(uuid4())
+                _sessions[active_session_id] = env
+                await websocket.send_json({
+                    "type": "reset",
+                    "session_id": active_session_id,
+                    "observation": obs.model_dump(),
+                })
+
+            elif msg_type == "step":
+                sid = data.get("session_id", active_session_id)
+                env = _sessions.get(sid) if sid else None
+                if env is None:
+                    await websocket.send_json({"type": "error", "detail": "Session not found. Send a reset message first."})
+                    continue
+                decision = data.get("decision")
+                if decision is None or decision not in (0, 1, 2):
+                    await websocket.send_json({"type": "error", "detail": "Missing or invalid 'decision' (must be 0, 1, or 2)."})
+                    continue
+                action = ContentDetectorAction(decision=decision)
+                obs = env.step(action)
+                await websocket.send_json({
+                    "type": "step",
+                    "session_id": sid,
+                    "observation": obs.model_dump(),
+                })
+
+            elif msg_type == "state":
+                sid = data.get("session_id", active_session_id)
+                env = _sessions.get(sid) if sid else None
+                if env is None:
+                    await websocket.send_json({"type": "error", "detail": "Session not found. Send a reset message first."})
+                    continue
+                s = env.state
+                await websocket.send_json({
+                    "type": "state",
+                    "session_id": sid,
+                    "episode_id": s.episode_id,
+                    "step_count": s.step_count,
+                })
+
+            else:
+                await websocket.send_json({"type": "error", "detail": f"Unknown message type: {msg_type!r}. Expected 'reset', 'step', or 'state'."})
+
+    except WebSocketDisconnect:
+        pass
 
 
 def main(host: str = "0.0.0.0", port: int = 7860) -> None:
