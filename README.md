@@ -231,7 +231,7 @@ This verifies that:
 Run the server locally for development:
 
 ```bash
-uvicorn server.app:app --reload
+uvicorn server.app:app --reload --host 0.0.0.0 --port 7860
 ```
 
 ## Project Structure
