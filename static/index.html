@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Content Detector</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0f1117;
+    --surface:   #1a1d27;
+    --surface2:  #232636;
+    --border:    #2e3248;
+    --text:      #e8eaf6;
+    --muted:     #7b80a0;
+    --accent:    #7c6af7;
+    --accent2:   #5d9cec;
+    --human:     #34d399;
+    --assisted:  #fbbf24;
+    --generated: #f87171;
+    --radius:    12px;
+    --shadow:    0 4px 24px rgba(0,0,0,0.4);
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 64px;
+  }
+
+  /* ── Header ── */
+  header {
+    text-align: center;
+    margin-bottom: 32px;
+    max-width: 640px;
+  }
+  header h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 8px;
+  }
+  header p { color: var(--muted); font-size: 0.95rem; }
+
+  /* ── Card ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    width: 100%;
+    max-width: 700px;
+    overflow: hidden;
+  }
+
+  /* ── Tabs ── */
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    flex: 1;
+    padding: 14px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 500;
+    transition: color .2s, background .2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .tab-btn:hover { background: var(--surface2); color: var(--text); }
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom: 2px solid var(--accent);
+    background: rgba(124,106,247,0.06);
+  }
+
+  /* ── Panel ── */
+  .panel { display: none; padding: 24px; }
+  .panel.active { display: block; }
+
+  /* Text area */
+  textarea {
+    width: 100%;
+    min-height: 160px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.95rem;
+    padding: 14px;
+    resize: vertical;
+    outline: none;
+    transition: border-color .2s;
+    font-family: inherit;
+  }
+  textarea:focus { border-color: var(--accent); }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+    position: relative;
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(124,106,247,0.06);
+  }
+  .drop-zone input[type=file] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer;
+  }
+  .drop-zone .icon { font-size: 2.5rem; margin-bottom: 10px; }
+  .drop-zone .label { color: var(--muted); font-size: 0.9rem; }
+  .drop-zone .label strong { color: var(--accent); }
+  .drop-zone .preview-name {
+    margin-top: 10px; font-size: 0.85rem; color: var(--accent2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* Media preview */
+  .media-preview {
+    margin-top: 14px; border-radius: 8px; overflow: hidden;
+    display: none; max-height: 240px;
+  }
+  .media-preview img, .media-preview video {
+    width: 100%; max-height: 240px; object-fit: contain;
+    background: #000; display: block;
+  }
+
+  /* Submit button */
+  .analyze-btn {
+    margin-top: 16px;
+    width: 100%;
+    padding: 13px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .2s, transform .1s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .analyze-btn:hover { opacity: 0.9; }
+  .analyze-btn:active { transform: scale(0.99); }
+  .analyze-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Spinner */
+  .spinner {
+    width: 18px; height: 18px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+    display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Results ── */
+  #results {
+    width: 100%; max-width: 700px;
+    margin-top: 24px;
+    display: none;
+  }
+
+  .result-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .result-header {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .result-title { font-weight: 600; font-size: 1rem; color: var(--muted); }
+  .decision-badge {
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+  .badge-human     { background: rgba(52,211,153,0.15); color: var(--human); }
+  .badge-assisted  { background: rgba(251,191,36,0.15);  color: var(--assisted); }
+  .badge-generated { background: rgba(248,113,113,0.15); color: var(--generated); }
+
+  /* Confidence meter */
+  .confidence-row {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .confidence-label { color: var(--muted); font-size: 0.85rem; min-width: 80px; }
+  .meter-track {
+    flex: 1; height: 8px;
+    background: var(--surface2);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .meter-fill {
+    height: 100%; border-radius: 4px;
+    transition: width 0.7s cubic-bezier(.4,0,.2,1);
+  }
+  .confidence-pct {
+    font-size: 0.9rem; font-weight: 600;
+    min-width: 40px; text-align: right;
+  }
+
+  /* Score bars */
+  .scores-section {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .scores-section h3 {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  .score-row {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 12px;
+  }
+  .score-row:last-child { margin-bottom: 0; }
+  .score-label {
+    min-width: 110px; font-size: 0.9rem; font-weight: 500;
+  }
+  .score-bar-track {
+    flex: 1; height: 12px;
+    background: var(--surface2);
+    border-radius: 6px; overflow: hidden;
+  }
+  .score-bar-fill {
+    height: 100%; border-radius: 6px;
+    transition: width 0.8s cubic-bezier(.4,0,.2,1);
+  }
+  .score-pct {
+    min-width: 44px; text-align: right;
+    font-size: 0.9rem; font-weight: 600;
+  }
+  .color-human     { background: var(--human); }
+  .color-assisted  { background: var(--assisted); }
+  .color-generated { background: var(--generated); }
+
+  /* Feature breakdown */
+  .features-section { padding: 0 24px 20px; }
+  .features-toggle {
+    width: 100%; background: none; border: none;
+    color: var(--muted); font-size: 0.85rem; cursor: pointer;
+    padding: 14px 0 10px;
+    text-align: left;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .features-toggle:hover { color: var(--text); }
+  .features-toggle .chevron { transition: transform .2s; font-size: 0.7rem; }
+  .features-toggle.open .chevron { transform: rotate(90deg); }
+  .features-grid { display: none; }
+  .features-grid.open { display: block; }
+  .feat-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 5px 0;
+  }
+  .feat-name { min-width: 180px; font-size: 0.8rem; color: var(--muted); }
+  .feat-bar-track {
+    flex: 1; height: 6px;
+    background: var(--surface2);
+    border-radius: 3px; overflow: hidden;
+  }
+  .feat-bar-fill {
+    height: 100%; border-radius: 3px;
+    background: linear-gradient(90deg, var(--accent2), var(--accent));
+    transition: width 0.6s ease;
+  }
+  .feat-val { min-width: 36px; text-align: right; font-size: 0.78rem; color: var(--muted); }
+
+  /* Error state */
+  .error-msg {
+    padding: 16px 24px;
+    color: var(--generated);
+    font-size: 0.9rem;
+    display: flex; gap: 8px; align-items: flex-start;
+  }
+
+  /* Hint text under feature */
+  .feat-hint { font-size: 0.72rem; color: var(--border); }
+
+  /* Responsive */
+  @media (max-width: 500px) {
+    .feat-name { min-width: 130px; font-size: 0.75rem; }
+    .score-label { min-width: 90px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AI Content Detector</h1>
+  <p>Upload text, an image, or a video to get AI-generation probability scores.</p>
+</header>
+
+<div class="card">
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('text')" id="tab-text">
+      <span>📝</span> Text
+    </button>
+    <button class="tab-btn" onclick="switchTab('image')" id="tab-image">
+      <span>🖼️</span> Image
+    </button>
+    <button class="tab-btn" onclick="switchTab('video')" id="tab-video">
+      <span>🎬</span> Video
+    </button>
+  </div>
+
+  <!-- Text panel -->
+  <div class="panel active" id="panel-text">
+    <textarea id="text-input" placeholder="Paste the text you want to analyze here…&#10;&#10;Works with articles, essays, emails, social posts, or any written content."></textarea>
+    <button class="analyze-btn" id="btn-text" onclick="analyzeText()">
+      <div class="spinner" id="spin-text"></div>
+      <span id="btn-text-label">Analyze Text</span>
+    </button>
+  </div>
+
+  <!-- Image panel -->
+  <div class="panel" id="panel-image">
+    <div class="drop-zone" id="dz-image"
+         ondragover="handleDrag(event,'image')"
+         ondragleave="handleDragLeave(event,'image')"
+         ondrop="handleDrop(event,'image')">
+      <input type="file" accept="image/*" id="input-image" onchange="fileSelected('image')" />
+      <div class="icon">🖼️</div>
+      <div class="label">Drop image here or <strong>click to browse</strong></div>
+      <div class="label" style="margin-top:4px">JPEG, PNG, WEBP, GIF supported</div>
+      <div class="preview-name" id="name-image"></div>
+    </div>
+    <div class="media-preview" id="preview-image">
+      <img id="preview-img" src="" alt="preview" />
+    </div>
+    <button class="analyze-btn" id="btn-image" onclick="analyzeImage()" disabled>
+      <div class="spinner" id="spin-image"></div>
+      <span id="btn-image-label">Select an Image First</span>
+    </button>
+  </div>
+
+  <!-- Video panel -->
+  <div class="panel" id="panel-video">
+    <div class="drop-zone" id="dz-video"
+         ondragover="handleDrag(event,'video')"
+         ondragleave="handleDragLeave(event,'video')"
+         ondrop="handleDrop(event,'video')">
+      <input type="file" accept="video/*" id="input-video" onchange="fileSelected('video')" />
+      <div class="icon">🎬</div>
+      <div class="label">Drop video here or <strong>click to browse</strong></div>
+      <div class="label" style="margin-top:4px">MP4, MOV, AVI, WEBM supported · max 200 MB</div>
+      <div class="preview-name" id="name-video"></div>
+    </div>
+    <div class="media-preview" id="preview-video">
+      <video id="preview-vid" controls muted></video>
+    </div>
+    <button class="analyze-btn" id="btn-video" onclick="analyzeVideo()" disabled>
+      <div class="spinner" id="spin-video"></div>
+      <span id="btn-video-label">Select a Video First</span>
+    </button>
+  </div>
+</div>
+
+<!-- Results -->
+<div id="results">
+  <div class="result-card">
+    <!-- Header row: title + badge -->
+    <div class="result-header">
+      <span class="result-title" id="res-modality">Analysis Result</span>
+      <span class="decision-badge" id="res-badge">—</span>
+    </div>
+
+    <!-- Error display -->
+    <div id="res-error" class="error-msg" style="display:none">
+      <span>⚠️</span><span id="res-error-text"></span>
+    </div>
+
+    <!-- Confidence meter -->
+    <div class="confidence-row" id="res-confidence-row">
+      <span class="confidence-label">Confidence</span>
+      <div class="meter-track">
+        <div class="meter-fill" id="res-confidence-fill" style="width:0%"></div>
+      </div>
+      <span class="confidence-pct" id="res-confidence-pct">—</span>
+    </div>
+
+    <!-- Score bars -->
+    <div class="scores-section">
+      <h3>Class Probabilities</h3>
+      <div class="score-row">
+        <span class="score-label" style="color:var(--human)">🟢 Human</span>
+        <div class="score-bar-track">
+          <div class="score-bar-fill color-human" id="bar-human" style="width:0%"></div>
+        </div>
+        <span class="score-pct" id="pct-human" style="color:var(--human)">—</span>
+      </div>
+      <div class="score-row">
+        <span class="score-label" style="color:var(--assisted)">🟡 AI-Assisted</span>
+        <div class="score-bar-track">
+          <div class="score-bar-fill color-assisted" id="bar-assisted" style="width:0%"></div>
+        </div>
+        <span class="score-pct" id="pct-assisted" style="color:var(--assisted)">—</span>
+      </div>
+      <div class="score-row">
+        <span class="score-label" style="color:var(--generated)">🔴 AI-Generated</span>
+        <div class="score-bar-track">
+          <div class="score-bar-fill color-generated" id="bar-generated" style="width:0%"></div>
+        </div>
+        <span class="score-pct" id="pct-generated" style="color:var(--generated)">—</span>
+      </div>
+    </div>
+
+    <!-- Feature breakdown -->
+    <div class="features-section">
+      <button class="features-toggle" id="features-toggle" onclick="toggleFeatures()">
+        <span class="chevron">▶</span>
+        Feature Breakdown
+      </button>
+      <div class="features-grid" id="features-grid">
+        <!-- populated by JS -->
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentTab = 'text';
+
+  // ── Tab switching ──────────────────────────────────────────────────
+  function switchTab(tab) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('panel-' + tab).classList.add('active');
+    document.getElementById('tab-' + tab).classList.add('active');
+    currentTab = tab;
+  }
+
+  // ── Drag & drop ───────────────────────────────────────────────────
+  function handleDrag(e, type) {
+    e.preventDefault();
+    document.getElementById('dz-' + type).classList.add('drag-over');
+  }
+  function handleDragLeave(e, type) {
+    document.getElementById('dz-' + type).classList.remove('drag-over');
+  }
+  function handleDrop(e, type) {
+    e.preventDefault();
+    document.getElementById('dz-' + type).classList.remove('drag-over');
+    const files = e.dataTransfer.files;
+    if (files.length) {
+      const input = document.getElementById('input-' + type);
+      const dt = new DataTransfer();
+      dt.items.add(files[0]);
+      input.files = dt.files;
+      fileSelected(type);
+    }
+  }
+
+  // ── File selected ─────────────────────────────────────────────────
+  function fileSelected(type) {
+    const input = document.getElementById('input-' + type);
+    const file = input.files[0];
+    if (!file) return;
+
+    document.getElementById('name-' + type).textContent = file.name + ' · ' + fmtSize(file.size);
+
+    const btn = document.getElementById('btn-' + type);
+    btn.disabled = false;
+    document.getElementById('btn-' + type + '-label').textContent = 'Analyze ' + type.charAt(0).toUpperCase() + type.slice(1);
+
+    const url = URL.createObjectURL(file);
+    const preview = document.getElementById('preview-' + type);
+    preview.style.display = 'block';
+
+    if (type === 'image') {
+      document.getElementById('preview-img').src = url;
+    } else {
+      document.getElementById('preview-vid').src = url;
+    }
+  }
+
+  function fmtSize(bytes) {
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  // ── Analysis calls ────────────────────────────────────────────────
+  function setLoading(type, loading) {
+    const btn = document.getElementById('btn-' + type);
+    const spin = document.getElementById('spin-' + type);
+    const label = document.getElementById('btn-' + type + '-label');
+    btn.disabled = loading;
+    spin.style.display = loading ? 'block' : 'none';
+    label.textContent = loading ? 'Analyzing…' : ('Analyze ' + type.charAt(0).toUpperCase() + type.slice(1));
+  }
+
+  async function analyzeText() {
+    const text = document.getElementById('text-input').value.trim();
+    if (!text) { alert('Please enter some text.'); return; }
+    setLoading('text', true);
+    const fd = new FormData();
+    fd.append('text', text);
+    try {
+      const res = await fetch('/api/analyze/text', { method: 'POST', body: fd });
+      showResults(await res.json());
+    } catch(e) { showError('Network error: ' + e.message); }
+    setLoading('text', false);
+  }
+
+  async function analyzeImage() {
+    const file = document.getElementById('input-image').files[0];
+    if (!file) return;
+    setLoading('image', true);
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res = await fetch('/api/analyze/image', { method: 'POST', body: fd });
+      showResults(await res.json());
+    } catch(e) { showError('Network error: ' + e.message); }
+    setLoading('image', false);
+  }
+
+  async function analyzeVideo() {
+    const file = document.getElementById('input-video').files[0];
+    if (!file) return;
+    setLoading('video', true);
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res = await fetch('/api/analyze/video', { method: 'POST', body: fd });
+      showResults(await res.json());
+    } catch(e) { showError('Network error: ' + e.message); }
+    setLoading('video', false);
+  }
+
+  // ── Result display ────────────────────────────────────────────────
+  function showError(msg) {
+    const r = document.getElementById('results');
+    r.style.display = 'block';
+    document.getElementById('res-error').style.display = 'flex';
+    document.getElementById('res-error-text').textContent = msg;
+    document.getElementById('res-confidence-row').style.display = 'none';
+    document.querySelector('.scores-section').style.display = 'none';
+    document.querySelector('.features-section').style.display = 'none';
+    r.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function showResults(data) {
+    const r = document.getElementById('results');
+    r.style.display = 'block';
+
+    // Reset hidden sections
+    document.getElementById('res-error').style.display = 'none';
+    document.getElementById('res-confidence-row').style.display = 'flex';
+    document.querySelector('.scores-section').style.display = 'block';
+    document.querySelector('.features-section').style.display = 'block';
+
+    if (data.error) {
+      document.getElementById('res-error').style.display = 'flex';
+      document.getElementById('res-error-text').textContent = data.error;
+      document.getElementById('res-confidence-row').style.display = 'none';
+      document.querySelector('.scores-section').style.display = 'none';
+      document.querySelector('.features-section').style.display = 'none';
+      r.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    // Modality label
+    const modalityLabel = {text: 'Text Analysis', image: 'Image Analysis', video: 'Video Analysis'};
+    document.getElementById('res-modality').textContent = (modalityLabel[data.modality] || 'Analysis') +
+      (data.filename ? ' — ' + data.filename : '') +
+      (data.frames_analyzed ? ' · ' + data.frames_analyzed + ' frames' : '');
+
+    // Decision badge
+    const badge = document.getElementById('res-badge');
+    badge.textContent = formatDecision(data.decision);
+    badge.className = 'decision-badge ' + badgeClass(data.decision);
+
+    // Confidence meter
+    const confPct = Math.round(data.confidence * 100);
+    setTimeout(() => {
+      document.getElementById('res-confidence-fill').style.width = confPct + '%';
+      document.getElementById('res-confidence-fill').style.background = decisionColor(data.decision);
+    }, 50);
+    document.getElementById('res-confidence-pct').textContent = confPct + '%';
+    document.getElementById('res-confidence-pct').style.color = decisionColor(data.decision);
+
+    // Score bars
+    const scores = data.scores;
+    setTimeout(() => {
+      setBar('human',     scores.human);
+      setBar('assisted',  scores.ai_assisted);
+      setBar('generated', scores.ai_generated);
+    }, 80);
+
+    // Feature grid
+    buildFeatures(data.features, data.feature_names, data.feature_hints);
+
+    r.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function setBar(id, value) {
+    const pct = Math.round(value * 100);
+    document.getElementById('bar-' + id).style.width = pct + '%';
+    document.getElementById('pct-' + id).textContent = pct + '%';
+  }
+
+  function buildFeatures(features, names, hints) {
+    const grid = document.getElementById('features-grid');
+    if (!features || !features.length) { grid.innerHTML = '<p style="color:var(--muted);font-size:.85rem;">No feature data.</p>'; return; }
+    grid.innerHTML = names.map((name, i) => `
+      <div class="feat-row" title="${hints[i] || ''}">
+        <span class="feat-name">${name}</span>
+        <div class="feat-bar-track">
+          <div class="feat-bar-fill" style="width:${Math.round(features[i]*100)}%"></div>
+        </div>
+        <span class="feat-val">${(features[i] * 100).toFixed(0)}%</span>
+      </div>
+    `).join('');
+  }
+
+  // ── Feature toggle ────────────────────────────────────────────────
+  function toggleFeatures() {
+    const toggle = document.getElementById('features-toggle');
+    const grid = document.getElementById('features-grid');
+    toggle.classList.toggle('open');
+    grid.classList.toggle('open');
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────
+  function formatDecision(d) {
+    if (!d) return '—';
+    return { human: 'Human', ai_assisted: 'AI-Assisted', ai_generated: 'AI-Generated' }[d] || d;
+  }
+  function badgeClass(d) {
+    return { human: 'badge-human', ai_assisted: 'badge-assisted', ai_generated: 'badge-generated' }[d] || '';
+  }
+  function decisionColor(d) {
+    return { human: 'var(--human)', ai_assisted: 'var(--assisted)', ai_generated: 'var(--generated)' }[d] || 'var(--accent)';
+  }
+</script>
+</body>
+</html>
